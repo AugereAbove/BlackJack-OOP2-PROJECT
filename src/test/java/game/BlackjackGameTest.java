@@ -107,8 +107,10 @@ class BlackjackGameTest {
         game.startGame();
         game.hit();
         assertEquals(21, game.getGameState().getPlayerScore());
-        game.stand();
+        assertEquals(FINISHED, game.getGameState().getStatus());
+        assertEquals(3, game.getGameState().getDealerCards().size());
         assertEquals(PUSH, game.getGameState().getResult());
+        assertThrows(IllegalStateException.class, game::stand);
     }
 
     @Test

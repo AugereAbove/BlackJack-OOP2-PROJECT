@@ -48,6 +48,9 @@ public class BlackjackGame {
         if (player.isBust()) {
             result = GameState.Result.DEALER_WIN;
             status = GameState.Status.FINISHED;
+        } else if (player.getScore() == 21) {
+            dealer.play(deck);
+            finishRound();
         }
     }
 
