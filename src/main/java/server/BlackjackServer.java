@@ -6,6 +6,10 @@ import storage.GameStats;
 import storage.StatsStorage;
 
 import java.util.Locale;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -18,10 +22,11 @@ import java.nio.file.Path;
 
 public class BlackjackServer implements AutoCloseable {
     private final ServerSocket serverSocket;
-    private volatile Socket currentClient;
+    private final Set<Socket> clients = new HashSet<>();
+    private final ExecutorService workers = Executors.newCachedThreadPool();
     private final StatsStorage storage;
     private GameStats stats;
-    private boolean statsFailed;
+    private volatile boolean statsFailed;
 
     public BlackjackServer(int port) throws IOException {
         this(port, Path.of(System.getProperty("user.home"), ".blackjack-stats.properties"));
@@ -48,17 +53,25 @@ public class BlackjackServer implements AutoCloseable {
                 }
                 throw e;
             }
-            try (client) {
-                currentClient = client;
-                if (!serverSocket.isClosed()) {
-                    handleClient(client);
+            synchronized (this) {
+                if (serverSocket.isClosed()) {
+                    client.close();
+                    return;
                 }
-            } catch (IOException e) {
-                if (!serverSocket.isClosed()) {
-                    System.err.println("Connection error: " + e.getMessage());
-                }
-            } finally {
-                currentClient = null;
+                clients.add(client);
+                workers.submit(() -> {
+                    try (client) {
+                        handleClient(client);
+                    } catch (IOException e) {
+                        if (!serverSocket.isClosed()) {
+                            System.err.println("Connection error: " + e.getMessage());
+                        }
+                    } finally {
+                        synchronized (this) {
+                            clients.remove(client);
+                        }
+                    }
+                });
             }
         }
     }
@@ -75,8 +88,7 @@ public class BlackjackServer implements AutoCloseable {
                     return;
                 }
                 if (action.equals("STATS")) {
-                    output.println("Games: " + stats.gamesPlayed() + "; Wins: " + stats.wins()
-                            + "; Losses: " + stats.losses() + "; Pushes: " + stats.pushes());
+                    output.println(formatStats());
                     continue;
                 }
                 if (statsFailed) {
@@ -113,12 +125,25 @@ public class BlackjackServer implements AutoCloseable {
         }
     }
 
-    private void saveResult(GameState.Result result) throws IOException {
+    private synchronized String formatStats() {
+        return "Games: " + stats.gamesPlayed() + "; Wins: " + stats.wins()
+                + "; Losses: " + stats.losses() + "; Pushes: " + stats.pushes();
+    }
+
+    private synchronized void saveResult(GameState.Result result) throws IOException {
+        if (statsFailed) {
+            throw new IOException("Statistics storage is unavailable");
+        }
         GameStats updated = new GameStats(
                 Math.addExact(stats.wins(), result == GameState.Result.PLAYER_WIN ? 1 : 0),
                 Math.addExact(stats.losses(), result == GameState.Result.DEALER_WIN ? 1 : 0),
                 Math.addExact(stats.pushes(), result == GameState.Result.PUSH ? 1 : 0));
-        storage.saveStats(updated);
+        try {
+            storage.saveStats(updated);
+        } catch (IOException e) {
+            statsFailed = true;
+            throw e;
+        }
         stats = updated;
     }
 
@@ -132,17 +157,29 @@ public class BlackjackServer implements AutoCloseable {
     }
 
     @Override
-    public void close() throws IOException {
-        serverSocket.close();
-        Socket client = currentClient;
-        if (client != null) {
-            client.close();
+    public synchronized void close() throws IOException {
+        IOException failure = null;
+        try {
+            serverSocket.close();
+        } catch (IOException e) {
+            failure = e;
+        }
+        for (Socket client : clients) {
+            try {
+                client.close();
+            } catch (IOException e) {
+                failure = e;
+            }
+        }
+        workers.shutdownNow();
+        if (failure != null) {
+            throw failure;
         }
     }
 
     public static void main(String[] args) {
         try {
-            int port = args.length == 0 ? 5000 : Integer.parseInt(args[0]);
+            int port = args.length == 0 ? 5055 : Integer.parseInt(args[0]);
             try (BlackjackServer server = new BlackjackServer(port)) {
                 System.out.println("Server listening on port " + server.getPort());
                 server.startServer();

@@ -240,4 +240,48 @@ class BlackjackServerTest {
         assertThrows(IOException.class, () -> new BlackjackServer(0, path));
         assertEquals(invalid, Files.readString(path));
     }
+    @Test
+    void twoClientsPlayBeforeEitherDisconnects() throws Exception {
+        Path path = directory.resolve("two-clients.properties");
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        try (BlackjackServer server = new BlackjackServer(0, path)) {
+            Future<?> running = executor.submit(() -> {
+                try {
+                    server.startServer();
+                } catch (IOException e) {
+                    throw new RuntimeException(e);
+                }
+            });
+            try (Socket first = new Socket("127.0.0.1", server.getPort());
+                 Socket second = new Socket("127.0.0.1", server.getPort())) {
+                first.setSoTimeout(2000);
+                second.setSoTimeout(2000);
+                BufferedReader firstInput = new BufferedReader(new InputStreamReader(first.getInputStream(), StandardCharsets.UTF_8));
+                BufferedReader secondInput = new BufferedReader(new InputStreamReader(second.getInputStream(), StandardCharsets.UTF_8));
+                PrintWriter firstOutput = new PrintWriter(first.getOutputStream(), true, StandardCharsets.UTF_8);
+                PrintWriter secondOutput = new PrintWriter(second.getOutputStream(), true, StandardCharsets.UTF_8);
+                firstOutput.println("START");
+                secondOutput.println("START");
+                String firstState = firstInput.readLine();
+                String secondState = secondInput.readLine();
+                assertTrue(firstState.contains("Player:"));
+                assertTrue(secondState.contains("Player:"));
+                if (!firstState.contains("Result:")) firstOutput.println("STAND");
+                if (!secondState.contains("Result:")) secondOutput.println("STAND");
+                if (!firstState.contains("Result:")) assertTrue(firstInput.readLine().contains("Result:"));
+                if (!secondState.contains("Result:")) assertTrue(secondInput.readLine().contains("Result:"));
+                secondOutput.println("STATS");
+                assertTrue(secondInput.readLine().startsWith("Games: 2;"));
+                assertEquals(2, new StatsStorage(path).loadStats().gamesPlayed());
+                server.close();
+                assertNull(firstInput.readLine());
+                assertNull(secondInput.readLine());
+            } finally {
+                server.close();
+            }
+            running.get(2, TimeUnit.SECONDS);
+        } finally {
+            executor.shutdownNow();
+        }
+    }
 }
