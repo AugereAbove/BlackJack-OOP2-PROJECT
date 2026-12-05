@@ -10,6 +10,7 @@ in separate terminals, start the server and client:
 ```
 java -cp build/classes/java/main server.BlackjackServer
 java -cp build/classes/java/main client.BlackjackClient
+java -cp build/classes/java/main gui.BlackjackGui
 ```
 
 the server uses port 5055 by default. pass a port to the server and a host and port to the client to change it. enter `START`, `HIT`, `STAND`, `STATS`, or `QUIT` in the client. statistics are saved in `.blackjack-stats.properties` in the server user's home directory.
