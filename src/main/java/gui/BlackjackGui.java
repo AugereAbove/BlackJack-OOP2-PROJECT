@@ -25,6 +25,7 @@ public class BlackjackGui extends JFrame {
     private final JButton exit = new JButton("exit");
     private BlackjackConnection connection;
     private boolean playing;
+    private boolean statsFailed;
 
     private BlackjackGui(String host, int port) {
         super("Blackjack");
@@ -119,6 +120,12 @@ public class BlackjackGui extends JFrame {
     }
 
     private void showState(String response) {
+        if (response.startsWith("Statistics could not be saved")) {
+            statsFailed = true;
+            playing = false;
+            status.setText("statistics could not be saved");
+            return;
+        }
         if (response.startsWith("Invalid action:") || response.startsWith("Unknown command")) {
             status.setText(response);
             return;
@@ -134,8 +141,10 @@ public class BlackjackGui extends JFrame {
                 + response.substring(scoreStart + 8, scoreEnd));
         int resultStart = response.indexOf("; Result: ");
         if (resultStart >= 0) {
-            status.setText(response.substring(resultStart + 10, response.indexOf('.', resultStart))
-                    .replace('_', ' ').toLowerCase());
+            String result = response.substring(resultStart + 10, response.indexOf('.', resultStart))
+                    .replace('_', ' ').toLowerCase();
+            statsFailed = response.contains("Statistics could not be saved");
+            status.setText(statsFailed ? result + " - statistics could not be saved" : result);
             playing = false;
         } else {
             status.setText(response.contains("Enter HIT or STAND") ? "your turn" : response);
@@ -163,7 +172,7 @@ public class BlackjackGui extends JFrame {
     }
 
     private void updateButtons(boolean enabled) {
-        newGame.setEnabled(enabled && !playing);
+        newGame.setEnabled(enabled && !playing && !statsFailed);
         hit.setEnabled(enabled && playing);
         stand.setEnabled(enabled && playing);
         exit.setEnabled(true);
