@@ -22,6 +22,7 @@ public class BlackjackGui extends JFrame {
     private final JButton newGame = new JButton("new game");
     private final JButton hit = new JButton("hit");
     private final JButton stand = new JButton("stand");
+    private final JButton stats = new JButton("stats");
     private final JButton exit = new JButton("exit");
     private BlackjackConnection connection;
     private boolean playing;
@@ -33,11 +34,12 @@ public class BlackjackGui extends JFrame {
         setSize(760, 560);
         setLocationRelativeTo(null);
         buildTable();
-        for (JButton button : List.of(newGame, hit, stand, exit)) {
+        for (JButton button : List.of(newGame, hit, stand, stats, exit)) {
             button.addActionListener(e -> {
                 if (button == newGame) send("START");
                 else if (button == hit) send("HIT");
                 else if (button == stand) send("STAND");
+                else if (button == stats) showStats();
                 else closeConnection();
             });
         }
@@ -63,8 +65,8 @@ public class BlackjackGui extends JFrame {
         controls.add(status, BorderLayout.CENTER);
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.CENTER, 10, 0));
         buttons.setOpaque(false);
-        for (JButton button : List.of(newGame, hit, stand, exit)) {
-            button.setPreferredSize(new Dimension(120, 40));
+        for (JButton button : List.of(newGame, hit, stand, stats, exit)) {
+            button.setPreferredSize(new Dimension(108, 40));
             buttons.add(button);
         }
         controls.add(buttons, BorderLayout.SOUTH);
@@ -99,6 +101,11 @@ public class BlackjackGui extends JFrame {
 
     private void send(String command) {
         work(() -> connection.send(command), this::showState);
+    }
+
+    private void showStats() {
+        work(() -> connection.send("STATS"), response -> JOptionPane.showMessageDialog(
+                this, response, "stats", JOptionPane.INFORMATION_MESSAGE));
     }
 
     private void work(Task task, java.util.function.Consumer<String> result) {
