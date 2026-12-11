@@ -157,7 +157,29 @@ public class BlackjackGui extends JFrame {
             status.setText(response.contains("Enter HIT or STAND") ? "your turn" : response);
             playing = response.contains("Enter HIT or STAND");
         }
-        dealerLabel.setText("dealer" + (playing ? " - up card" : ""));
+        dealerLabel.setText("dealer - " + (playing ? "up card score: " : "score: ") + score(dealer));
+    }
+
+    private int score(List<String> cards) {
+        int total = 0;
+        boolean ace = false;
+        for (String card : cards) {
+            String rank = card.split(" of ")[0];
+            switch (rank) {
+                case "ACE" -> { total++; ace = true; }
+                case "TWO" -> total += 2;
+                case "THREE" -> total += 3;
+                case "FOUR" -> total += 4;
+                case "FIVE" -> total += 5;
+                case "SIX" -> total += 6;
+                case "SEVEN" -> total += 7;
+                case "EIGHT" -> total += 8;
+                case "NINE" -> total += 9;
+                case "TEN", "JACK", "QUEEN", "KING" -> total += 10;
+                default -> { }
+            }
+        }
+        return ace && total + 10 <= 21 ? total + 10 : total;
     }
 
     private List<String> cards(String response, String marker) {
