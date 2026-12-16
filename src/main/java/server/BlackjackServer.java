@@ -1,6 +1,7 @@
 package server;
 
 import game.BlackjackGame;
+import game.BlackjackTable;
 import game.GameState;
 import storage.GameStats;
 import storage.StatsStorage;
@@ -22,6 +23,7 @@ import java.nio.file.Path;
 
 public class BlackjackServer implements AutoCloseable {
     private final ServerSocket serverSocket;
+    private final BlackjackTable table = new BlackjackTable();
     private final Set<Socket> clients = new HashSet<>();
     private final ExecutorService workers = Executors.newCachedThreadPool();
     private final StatsStorage storage;
@@ -77,6 +79,7 @@ public class BlackjackServer implements AutoCloseable {
     }
 
     private void handleClient(Socket client) throws IOException {
+        int seat = -1;
         try (BufferedReader input = new BufferedReader(new InputStreamReader(client.getInputStream(), StandardCharsets.UTF_8));
              PrintWriter output = new PrintWriter(client.getOutputStream(), true, StandardCharsets.UTF_8)) {
             BlackjackGame game = new BlackjackGame();
@@ -86,6 +89,22 @@ public class BlackjackServer implements AutoCloseable {
                 if (action.equals("QUIT")) {
                     output.println("Goodbye.");
                     return;
+                }
+                if (action.equals("JOIN") || action.equals("TABLE")) {
+                    synchronized (table) {
+                        try {
+                            if (action.equals("JOIN") && seat == -1) seat = table.join();
+                            if (seat == -1) throw new IllegalStateException("Join the table first");
+                            output.println("Seat: " + seat + "; Players: " + table.getPlayers());
+                        } catch (IllegalStateException e) {
+                            output.println("Invalid action: " + e.getMessage());
+                        }
+                    }
+                    continue;
+                }
+                if (seat != -1 && !action.equals("STATS")) {
+                    output.println("Invalid action: Table play is not available yet");
+                    continue;
                 }
                 if (action.equals("STATS")) {
                     output.println(formatStats());
@@ -121,6 +140,10 @@ public class BlackjackServer implements AutoCloseable {
                 } catch (IllegalStateException e) {
                     output.println("Invalid action: " + e.getMessage());
                 }
+            }
+        } finally {
+            synchronized (table) {
+                if (seat != -1) table.leave(seat);
             }
         }
     }
