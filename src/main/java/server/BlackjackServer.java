@@ -24,6 +24,7 @@ import java.nio.file.Path;
 public class BlackjackServer implements AutoCloseable {
     private final ServerSocket serverSocket;
     private final BlackjackTable table = new BlackjackTable();
+    private final Set<Integer> ready = new HashSet<>();
     private final Set<Socket> clients = new HashSet<>();
     private final ExecutorService workers = Executors.newCachedThreadPool();
     private final StatsStorage storage;
@@ -95,7 +96,7 @@ public class BlackjackServer implements AutoCloseable {
                         try {
                             if (action.equals("JOIN") && seat == -1) seat = table.join();
                             if (seat == -1) throw new IllegalStateException("Join the table first");
-                            output.println("Seat: " + seat + "; Players: " + table.getPlayers());
+                            output.println(formatTable(seat));
                         } catch (IllegalStateException e) {
                             output.println("Invalid action: " + e.getMessage());
                         }
@@ -103,7 +104,31 @@ public class BlackjackServer implements AutoCloseable {
                     continue;
                 }
                 if (seat != -1 && !action.equals("STATS")) {
-                    output.println("Invalid action: Table play is not available yet");
+                    synchronized (table) {
+                        try {
+                            if (statsFailed) throw new IllegalStateException("Statistics storage is unavailable");
+                            switch (action) {
+                                case "READY" -> {
+                                    if (table.isPlaying()) throw new IllegalStateException("Round in progress");
+                                    ready.add(seat);
+                                    if (ready.containsAll(table.getPlayers())) {
+                                        ready.clear();
+                                        table.startGame();
+                                        saveTableResults();
+                                    }
+                                }
+                                case "HIT", "STAND" -> {
+                                    if (action.equals("HIT")) table.hit(seat);
+                                    else table.stand(seat);
+                                    saveTableResults();
+                                }
+                                default -> throw new IllegalStateException("Use READY, HIT, STAND or TABLE");
+                            }
+                            output.println(formatTable(seat));
+                        } catch (IllegalStateException | IOException | IllegalArgumentException | ArithmeticException e) {
+                            output.println("Invalid action: " + e.getMessage());
+                        }
+                    }
                     continue;
                 }
                 if (action.equals("STATS")) {
@@ -143,8 +168,37 @@ public class BlackjackServer implements AutoCloseable {
             }
         } finally {
             synchronized (table) {
-                if (seat != -1) table.leave(seat);
+                if (seat != -1) {
+                    boolean playing = table.isPlaying();
+                    ready.remove(seat);
+                    table.leave(seat);
+                    if (playing && !table.isPlaying()) {
+                        try { saveTableResults(); }
+                        catch (IOException | IllegalArgumentException | ArithmeticException e) { statsFailed = true; }
+                    }
+                }
             }
+        }
+    }
+
+    private String formatTable(int seat) {
+        String message = "Seat: " + seat + "; Players: " + table.getPlayers()
+                + "; Ready: " + table.getPlayers().stream().filter(ready::contains).toList()
+                + "; Turn: " + table.getTurn() + "; Dealer: " + table.getDealerCards();
+        for (int id : table.getPlayers()) {
+            message += "; Player " + id + ": " + table.getCards(id)
+                    + " (score: " + table.getScore(id) + "); Result " + id + ": " + table.getResult(id);
+        }
+        return message;
+    }
+
+    private void saveTableResults() throws IOException {
+        if (table.isPlaying()) return;
+        try {
+            for (int id : table.getPlayers()) saveResult(table.getResult(id));
+        } catch (IOException | IllegalArgumentException | ArithmeticException e) {
+            statsFailed = true;
+            throw e;
         }
     }
 
