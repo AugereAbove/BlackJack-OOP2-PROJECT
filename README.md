@@ -20,3 +20,5 @@ the server uses port 5055 by default. pass a port to the server and a host and p
 run `./gradlew test` (windows: `gradlew.bat test`).
 
 multiple clients can connect at once; each has its own game, with shared server statistics.
+
+Multiplayer table preview: java -cp build/classes/java/main gui.BlackjackGui localhost 5055 table. Joins a seat and displays shared hands using refresh; GUI play controls are still being integrated.

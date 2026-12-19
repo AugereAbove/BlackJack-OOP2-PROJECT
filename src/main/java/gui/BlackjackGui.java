@@ -26,17 +26,20 @@ public class BlackjackGui extends JFrame {
     private final JButton exit = new JButton("exit");
     private BlackjackConnection connection;
     private boolean playing;
+    private final boolean multiplayer;
+    private final JPanel seats = new JPanel(new GridLayout(1, 3, 10, 0));
     private boolean statsFailed;
 
-    private BlackjackGui(String host, int port) {
+    private BlackjackGui(String host, int port, boolean multiplayer) {
         super("Blackjack");
+        this.multiplayer = multiplayer;
         setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
         setSize(760, 560);
         setLocationRelativeTo(null);
         buildTable();
         for (JButton button : List.of(newGame, hit, stand, stats, exit)) {
             button.addActionListener(e -> {
-                if (button == newGame) send("START");
+                if (button == newGame) send(multiplayer ? "TABLE" : "START");
                 else if (button == hit) send("HIT");
                 else if (button == stand) send("STAND");
                 else if (button == stats) showStats();
@@ -56,7 +59,9 @@ public class BlackjackGui extends JFrame {
         table.setBorder(new EmptyBorder(24, 24, 18, 24));
         setContentPane(table);
         table.add(hand("dealer", dealerLabel, dealerCards));
-        table.add(hand("player", playerLabel, playerCards));
+        seats.setOpaque(false);
+        table.add(multiplayer ? seats : hand("player", playerLabel, playerCards));
+        if (multiplayer) newGame.setText("refresh");
 
         JPanel controls = new JPanel(new BorderLayout(8, 8));
         controls.setOpaque(false);
@@ -92,9 +97,10 @@ public class BlackjackGui extends JFrame {
     private void connect(String host, int port) {
         work(() -> {
             connection = new BlackjackConnection(host, port);
-            return "connected";
+            return multiplayer ? connection.send("JOIN") : "connected";
         }, response -> {
-            status.setText("ready");
+            if (multiplayer) showState(response);
+            else status.setText("ready");
             updateButtons(true);
         });
     }
@@ -137,6 +143,10 @@ public class BlackjackGui extends JFrame {
             status.setText(response);
             return;
         }
+        if (multiplayer) {
+            showTable(response);
+            return;
+        }
         List<String> player = cards(response, "Player: ");
         List<String> dealer = cards(response, "; Dealer: ");
         showCards(playerCards, player);
@@ -158,6 +168,27 @@ public class BlackjackGui extends JFrame {
             playing = response.contains("Enter HIT or STAND");
         }
         dealerLabel.setText("dealer - " + (playing ? "up card score: " : "score: ") + score(dealer));
+    }
+
+    private void showTable(String response) {
+        List<String> dealer = cards(response, "; Dealer: ");
+        showCards(dealerCards, dealer);
+        dealerLabel.setText("dealer - score: " + score(dealer));
+        String seat = response.substring(6, response.indexOf(';'));
+        int turnStart = response.indexOf("; Turn: ") + 8;
+        String turn = response.substring(turnStart, response.indexOf(';', turnStart));
+        seats.removeAll();
+        for (String id : cards(response, "; Players: ")) {
+            List<String> cards = cards(response, "; Player " + id + ": ");
+            JPanel panel = new JPanel(new FlowLayout(FlowLayout.CENTER, 4, 4));
+            String title = "player " + id + (id.equals(seat) ? " (you)" : "")
+                    + " - " + score(cards) + (id.equals(turn) ? " - turn" : "");
+            seats.add(hand(title, new JLabel(title, SwingConstants.CENTER), panel));
+            showCards(panel, cards);
+        }
+        seats.revalidate();
+        seats.repaint();
+        status.setText(turn.equals("-1") ? "table ready - refresh to view changes" : "player " + turn + "'s turn");
     }
 
     private int score(List<String> cards) {
@@ -202,8 +233,8 @@ public class BlackjackGui extends JFrame {
 
     private void updateButtons(boolean enabled) {
         newGame.setEnabled(enabled && !playing && !statsFailed);
-        hit.setEnabled(enabled && playing);
-        stand.setEnabled(enabled && playing);
+        hit.setEnabled(enabled && playing && !multiplayer);
+        stand.setEnabled(enabled && playing && !multiplayer);
         exit.setEnabled(true);
     }
 
@@ -276,6 +307,7 @@ public class BlackjackGui extends JFrame {
     public static void main(String[] args) {
         String host = args.length > 0 ? args[0] : "localhost";
         int port = args.length > 1 ? Integer.parseInt(args[1]) : 5055;
-        SwingUtilities.invokeLater(() -> new BlackjackGui(host, port).setVisible(true));
+        boolean multiplayer = args.length > 2 && args[2].equalsIgnoreCase("table");
+        SwingUtilities.invokeLater(() -> new BlackjackGui(host, port, multiplayer).setVisible(true));
     }
 }
